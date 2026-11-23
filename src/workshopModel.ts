@@ -11,6 +11,8 @@ export interface Payment { id: string; date: string; amount: number; method: Pay
 export interface VehicleOrder {
   id: string
   enteredBy: string
+  repairBy?: string
+  quoteId?: string
   customer: string
   dni: string
   phone: string
@@ -29,9 +31,51 @@ export interface VehicleOrder {
   payments?: Payment[]
 }
 
+export type QuoteStatus = 'pending' | 'sent' | 'accepted' | 'rejected'
+export const quoteStatuses: { value: QuoteStatus; label: string }[] = [
+  { value: 'pending', label: 'Pendiente' },
+  { value: 'sent', label: 'Enviado' },
+  { value: 'accepted', label: 'Aceptado' },
+  { value: 'rejected', label: 'Rechazado' },
+]
+export const workshopPeople = ['Seba Gonzales (Dueño)', 'Maxi Hernandez (Empleado)', 'Emi Hernandez (Empleado)']
+
+export interface QuotePart { id: string; description: string; quantity: number; unitPrice: number }
+export interface QuoteStatusChange { status: QuoteStatus; changedAt: string }
+export interface VehicleQuote {
+  id: string
+  status?: QuoteStatus
+  statusHistory?: QuoteStatusChange[]
+  partItems?: QuotePart[]
+  customer: string
+  phone: string
+  plate: string
+  brand: string
+  model: string
+  problem: string
+  parts: string
+  partsCost: number
+  laborCost: number
+}
+
+export interface Appointment {
+  id: string
+  customer: string
+  phone: string
+  brand: string
+  model: string
+  plate: string
+  reason: string
+  date: string
+  time: string
+  status: 'scheduled' | 'completed' | 'cancelled'
+}
+
 export interface WorkshopData {
   version: 1
   orders: VehicleOrder[]
+  quotes: VehicleQuote[]
+  appointments: Appointment[]
 }
 
 const KEY = 'taller-mtg-v1'
@@ -59,6 +103,16 @@ export const formatMoney = (value: number): string =>
   new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(value)
 
 export const roundMoney = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100
+export function getQuoteParts(quote: VehicleQuote): QuotePart[] {
+  if (quote.partItems) return quote.partItems
+  if (!quote.parts && quote.partsCost === 0) return []
+  return [{ id: 'legacy', description: quote.parts || 'Repuestos sin detalle', quantity: 1, unitPrice: quote.partsCost }]
+}
+export const quotePartTotal = (part: QuotePart): number => roundMoney(part.quantity * part.unitPrice)
+export const quotePartsTotal = (parts: QuotePart[]): number => roundMoney(parts.reduce((sum, part) => sum + quotePartTotal(part), 0))
+export const formatQuoteParts = (quote: VehicleQuote): string => getQuoteParts(quote).map((part) =>
+  `${part.description} · ${part.quantity} x ${formatMoney(part.unitPrice)} = ${formatMoney(quotePartTotal(part))}`
+).join('\n')
 export function getPayments(order: VehicleOrder): Payment[] {
   if (order.payments) return order.payments
   if (order.status === 'delivered' && order.paidDate && order.price > order.legacyPaid) {
@@ -77,6 +131,8 @@ function isOrder(value: unknown): value is VehicleOrder {
   if (!isRecord(value)) return false
   const fields = ['id', 'enteredBy', 'customer', 'dni', 'phone', 'brand', 'model', 'plate', 'repair']
   return fields.every((field) => isString(value[field]))
+    && (value.repairBy === undefined || isString(value.repairBy))
+    && (value.quoteId === undefined || isString(value.quoteId))
     && validDate(value.entryDate) && (value.expectedDate === '' || validDate(value.expectedDate))
     && typeof value.price === 'number' && Number.isFinite(value.price) && value.price >= 0
     && (value.paymentMethod === '' || paymentMethods.some((method) => method === value.paymentMethod))
@@ -92,13 +148,51 @@ function isOrder(value: unknown): value is VehicleOrder {
     ) && roundMoney(value.legacyPaid + value.payments.reduce((sum: number, payment: Payment) => sum + payment.amount, 0)) <= roundMoney(value.price)))
 }
 
+function isQuote(value: unknown): value is VehicleQuote {
+  if (!isRecord(value)) return false
+  const fields = ['id', 'customer', 'phone', 'plate', 'brand', 'model', 'problem', 'parts']
+  return fields.every((field) => isString(value[field]))
+    && (value.status === undefined || quoteStatuses.some((status) => status.value === value.status))
+    && (value.statusHistory === undefined || (Array.isArray(value.statusHistory) && value.statusHistory.every((change: unknown) =>
+      isRecord(change) && quoteStatuses.some((status) => status.value === change.status)
+      && isString(change.changedAt) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(change.changedAt)
+      && !Number.isNaN(Date.parse(change.changedAt)) && new Date(change.changedAt).toISOString() === change.changedAt)))
+    && typeof value.partsCost === 'number' && Number.isFinite(value.partsCost) && value.partsCost >= 0
+    && typeof value.laborCost === 'number' && Number.isFinite(value.laborCost) && value.laborCost >= 0
+    && (value.partItems === undefined || (Array.isArray(value.partItems) && value.partItems.every((part: unknown) =>
+      isRecord(part) && isString(part.id) && part.id.length > 0 && isString(part.description) && part.description.trim().length > 0
+      && typeof part.quantity === 'number' && Number.isFinite(part.quantity) && part.quantity > 0
+      && typeof part.unitPrice === 'number' && Number.isFinite(part.unitPrice) && part.unitPrice >= 0
+      && Number.isFinite(part.quantity * part.unitPrice)
+    ) && new Set(value.partItems.map((part: QuotePart) => part.id)).size === value.partItems.length
+      && Number.isFinite(quotePartsTotal(value.partItems)) && quotePartsTotal(value.partItems) === roundMoney(value.partsCost)))
+}
+
+function isAppointment(value: unknown): value is Appointment {
+  if (!isRecord(value)) return false
+  const fields = ['id', 'customer', 'phone', 'brand', 'model', 'plate', 'reason']
+  return fields.every((field) => isString(value[field]))
+    && validDate(value.date) && isString(value.time) && /^([01]\d|2[0-3]):[0-5]\d$/.test(value.time)
+    && (value.status === 'scheduled' || value.status === 'completed' || value.status === 'cancelled')
+}
+
 export function parseBackup(value: unknown): WorkshopData {
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.orders) || !value.orders.every(isOrder)) {
     throw new Error('El archivo no es un respaldo válido de Taller M-T-G.')
   }
   const ids = value.orders.map((order) => order.id)
   if (new Set(ids).size !== ids.length) throw new Error('El respaldo contiene órdenes duplicadas.')
-  return { version: 1, orders: value.orders }
+  const quotes = value.quotes === undefined ? [] : value.quotes
+  if (!Array.isArray(quotes) || !quotes.every(isQuote)) {
+    throw new Error('El respaldo contiene presupuestos inválidos.')
+  }
+  const quoteIds = quotes.map((quote) => quote.id)
+  if (new Set(quoteIds).size !== quoteIds.length) throw new Error('El respaldo contiene presupuestos duplicados.')
+  const appointments = value.appointments === undefined ? [] : value.appointments
+  if (!Array.isArray(appointments) || !appointments.every(isAppointment)) throw new Error('El respaldo contiene turnos inválidos.')
+  const appointmentIds = appointments.map((appointment) => appointment.id)
+  if (new Set(appointmentIds).size !== appointmentIds.length) throw new Error('El respaldo contiene turnos duplicados.')
+  return { version: 1, orders: value.orders, quotes, appointments }
 }
 
 function migrateLegacy(value: unknown): WorkshopData {
@@ -129,7 +223,7 @@ export class StorageService {
       this.save(data)
       return { data, migrated: true }
     }
-    return { data: { version: 1, orders: [] }, migrated: false }
+    return { data: { version: 1, orders: [], quotes: [], appointments: [] }, migrated: false }
   }
 
   static save(data: WorkshopData): void {
