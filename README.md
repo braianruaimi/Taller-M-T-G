@@ -48,3 +48,14 @@ La información, incluidos turnos e historial de presupuestos, se guarda en el n
 Si hay datos guardados de la versión anterior en el mismo navegador, las órdenes se recuperan sin borrar los datos originales. La información que no existía, como DNI o fecha prevista, debe completarse al editar. Las entregas antiguas sin fecha de cobro no se suman a ningún mes. Los pagos anteriores sin fecha se muestran en el saldo y el historial, pero no se atribuyen a ningún período. Los respaldos anteriores de Taller M-T-G siguen siendo compatibles.
 
 La aplicación no incluye autenticación, sincronización multiusuario ni respaldo en servidor. No se recomienda como único registro de información importante.
+
+## Dominio propio
+
+Para vincular `tallermtg.sbs` con GitHub Pages:
+
+1. **Antes de cambiar el dominio**, abrir la dirección actual en cada navegador o instalación donde haya datos, usar **Exportar** y verificar que cada respaldo JSON se haya descargado. El dominio nuevo tiene almacenamiento separado y GitHub Pages puede redirigir la dirección anterior, dificultando el acceso a sus datos.
+2. Desplegar esta versión de la aplicación. En GitHub, verificar el dominio para la cuenta y luego registrar `tallermtg.sbs` en **Settings > Pages > Custom domain** del repositorio. GitHub recomienda configurar el dominio allí antes de apuntar el DNS.
+3. En el proveedor DNS autoritativo del dominio, configurar cuatro registros **A** para `@`, con los valores `185.199.108.153`, `185.199.109.153`, `185.199.110.153` y `185.199.111.153`. Para habilitar también `www`, agregar un registro **CNAME** de `www` a `braianruaimi.github.io`. Revisar previamente los registros existentes y evitar destinos A, AAAA o CNAME incompatibles; no modificar registros de correo sin necesidad.
+4. Esperar la propagación, comprobar el dominio en GitHub Pages y activar **Enforce HTTPS** cuando esté disponible. Abrir `https://tallermtg.sbs/` e importar en cada dispositivo el respaldo que le corresponda. **Importar reemplaza los datos actuales**; no combina respaldos.
+
+La configuración y el certificado pueden demorar hasta 24 horas. Consultar las instrucciones oficiales de [GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) y [verificación del dominio](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages).
